@@ -1,7 +1,6 @@
 use crate::keyboard;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use std::env;
 use tauri::{AppHandle, Emitter};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
@@ -124,9 +123,10 @@ struct ResponsePart {
     text: Option<String>,
 }
 
-pub async fn start_live_session(app_handle: AppHandle) -> Result<tokio::sync::mpsc::Sender<Vec<u8>>, String> {
-    let api_key = env::var("GEMINI_API_KEY")
-        .map_err(|_| "GEMINI_API_KEY environment variable not set")?;
+pub async fn start_live_session(app_handle: AppHandle, api_key: String) -> Result<tokio::sync::mpsc::Sender<Vec<u8>>, String> {
+    if api_key.is_empty() {
+        return Err("API key not configured. Please set it in Preferences.".to_string());
+    }
 
     let url = format!(
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key={}",
@@ -345,9 +345,10 @@ fn pcm_to_wav(pcm_data: &[u8], sample_rate: u32, channels: u16, bits_per_sample:
 }
 
 // Batch transcription using Gemini REST API
-pub async fn transcribe_audio(audio_base64: String, language_prompt: String) -> Result<String, String> {
-    let api_key = env::var("GEMINI_API_KEY")
-        .map_err(|_| "GEMINI_API_KEY environment variable not set")?;
+pub async fn transcribe_audio(audio_base64: String, language_prompt: String, api_key: String) -> Result<String, String> {
+    if api_key.is_empty() {
+        return Err("API key not configured. Please set it in Preferences.".to_string());
+    }
 
     // Decode base64 to get raw PCM, then convert to WAV
     let pcm_data = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &audio_base64)

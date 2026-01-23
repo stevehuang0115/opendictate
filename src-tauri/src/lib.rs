@@ -114,10 +114,14 @@ async fn start_recording(app_handle: AppHandle) -> Result<(), String> {
     IS_RECORDING.store(true, Ordering::SeqCst);
     update_tray_status(true);
 
+    // Get API key from settings
+    let api_key = settings::get_api_key(&app_handle)
+        .ok_or_else(|| "API key not configured. Please set it in Preferences.".to_string())?;
+
     match current_settings.transcription_mode {
         TranscriptionMode::Live => {
             // Start Gemini live session first
-            let tx = gemini::start_live_session(app_handle).await?;
+            let tx = gemini::start_live_session(app_handle, api_key).await?;
             // Start audio capture
             audio::start_capture(tx)?;
         }
@@ -132,6 +136,7 @@ async fn start_recording(app_handle: AppHandle) -> Result<(), String> {
             // Spawn periodic transcription task (every 5 seconds)
             let app_clone = app_handle.clone();
             let language_prompt = current_settings.language.to_prompt().to_string();
+            let api_key_clone = api_key.clone();
             tokio::spawn(async move {
                 // Wait initial 5 seconds before first transcription
                 tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
@@ -151,7 +156,7 @@ async fn start_recording(app_handle: AppHandle) -> Result<(), String> {
                             &audio_data,
                         );
 
-                        match gemini::transcribe_audio(audio_base64, language_prompt.clone()).await {
+                        match gemini::transcribe_audio(audio_base64, language_prompt.clone(), api_key_clone.clone()).await {
                             Ok(transcript) => {
                                 // Filter out junk (dots, punctuation only, etc.)
                                 let cleaned: String = transcript
@@ -217,7 +222,9 @@ async fn stop_recording(app_handle: AppHandle) -> Result<(), String> {
         );
 
         let language_prompt = current_settings.language.to_prompt().to_string();
-        match gemini::transcribe_audio(audio_base64, language_prompt).await {
+        let api_key = settings::get_api_key(&app_handle)
+            .ok_or_else(|| "API key not configured. Please set it in Preferences.".to_string())?;
+        match gemini::transcribe_audio(audio_base64, language_prompt, api_key).await {
             Ok(transcript) => {
                 // Filter out junk for final transcription too
                 let cleaned: String = transcript
@@ -250,8 +257,10 @@ fn is_recording() -> Result<bool, String> {
 }
 
 #[tauri::command]
-async fn transcribe_audio(audio_base64: String, mime_type: String) -> Result<String, String> {
-    gemini::transcribe_audio(audio_base64, mime_type).await
+async fn transcribe_audio(app_handle: AppHandle, audio_base64: String, mime_type: String) -> Result<String, String> {
+    let api_key = settings::get_api_key(&app_handle)
+        .ok_or_else(|| "API key not configured. Please set it in Preferences.".to_string())?;
+    gemini::transcribe_audio(audio_base64, mime_type, api_key).await
 }
 
 #[tauri::command]
